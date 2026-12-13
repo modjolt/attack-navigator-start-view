@@ -1,0 +1,261 @@
+diff --git a/README.md b/README.md
+index 27ab2a93bc36f661729d51af0d78049007ce539c..9d67ed3fb3716b475f846e7c704fe653928ff9fe 100755
+--- a/README.md
++++ b/README.md
+@@ -302,6 +302,18 @@ comments present they will still be displayed in tooltips and and marked with an
+ 
+ Features can also be disabled using the _create customized Navigator_ feature. Refer to the in-application help page section "Customizing the Navigator" for more details.
+ 
++## Setting the Layout and Theme
++
++To open every layer in a given layout, add a `layout_override` object to `nav-app/src/assets/config.json`. It takes the fields of a layer file's `layout` object (`layout`: `side`, `flat` or `mini`; `showID`; `showName`; `aggregateFunction`; `showAggregateScores`; `countUnscored`; `expandedSubtechniques`) and replaces those settings in every layer the Navigator creates or opens, including default layers and uploaded layers. Users can still change the layout of a layer afterwards.
++
++```JSON
++"layout_override": { "layout": "flat", "showID": true, "showName": false }
++```
++
++The same fields can be given in the URL fragment, where they take precedence over the configuration, for example `#layerURL=...&layout=mini` or `#layerURL=...&showID=true&showName=false`.
++
++The `theme` setting in `config.json` sets the starting theme: `light`, `dark` or `system` (the default, which follows the user's system setting). A theme the user picks in the Navigator is remembered and takes precedence. A `theme` in the URL fragment (e.g. `#theme=light`) takes precedence over both.
++
+ ## Embedding the Navigator in a Webpage
+ 
+ If you want to embed the Navigator in a webpage, use an iframe:
+diff --git a/nav-app/src/app/app.component.ts b/nav-app/src/app/app.component.ts
+index b5fa63c90da5cd3ffd96cce3090c290baf3db314..386487626dbc198a2607283fd08f41919f35b631 100755
+--- a/nav-app/src/app/app.component.ts
++++ b/nav-app/src/app/app.component.ts
+@@ -39,15 +39,25 @@ export class AppComponent implements OnInit {
+             }
+             return false;
+         };
+-        if (hasCookie('is_user_theme_dark') && getCookie('is_user_theme_dark') === 'true') {
++        if (this.configService.linkTheme) {
++            this.user_theme = this.themeClass(this.configService.linkTheme);
++        } else if (hasCookie('is_user_theme_dark') && getCookie('is_user_theme_dark') === 'true') {
+             this.user_theme = 'theme-override-dark';
+         } else if (getCookie('is_user_theme_dark') === 'false') {
+             this.user_theme = 'theme-override-light';
+-        } else {
++        } else if (getCookie('is_user_theme_dark') === 'system') {
+             this.user_theme = 'theme-use-system';
++        } else {
++            this.user_theme = this.themeClass(this.configService.theme);
+         }
+     }
+ 
++    themeClass(theme: string): string {
++        if (theme === 'dark') return 'theme-override-dark';
++        if (theme === 'light') return 'theme-override-light';
++        return 'theme-use-system';
++    }
++
+     ngOnInit() {
+         this.iconsService.registerIcons();
+         this.titleService.setTitle(this.title);
+@@ -55,7 +65,10 @@ export class AppComponent implements OnInit {
+ 
+     themeChangeHandler(theme: string) {
+         if (theme === 'system') {
+-            if (hasCookie('is_user_theme_dark')) deleteCookie('is_user_theme_dark');
++            if (this.configService.theme !== 'system') {
++                // remember the choice, as it differs from the configured starting theme
++                setCookie('is_user_theme_dark', 'system', 180);
++            } else if (hasCookie('is_user_theme_dark')) deleteCookie('is_user_theme_dark');
+             this.user_theme = 'theme-use-system';
+         } else {
+             this.user_theme = theme === 'dark' ? 'theme-override-dark' : 'theme-override-light';
+diff --git a/nav-app/src/app/classes/layout-options.ts b/nav-app/src/app/classes/layout-options.ts
+index 4caf2904d8b7938f2be8dd0b225fdafc14ba1624..fd114b0da7047dc828012b714ab43198ea7aae90 100644
+--- a/nav-app/src/app/classes/layout-options.ts
++++ b/nav-app/src/app/classes/layout-options.ts
+@@ -1,4 +1,20 @@
+ export class LayoutOptions {
++    /**
++     * Layout fields that config.json "layout_override" or the URL fragment
++     * (e.g. #layout=mini&showID=true) can set, with their types
++     */
++    public static readonly overridableFields = {
++        layout: 'string',
++        aggregateFunction: 'string',
++        expandedSubtechniques: 'string',
++        showID: 'boolean',
++        showName: 'boolean',
++        showAggregateScores: 'boolean',
++        countUnscored: 'boolean',
++    };
++    /** layout settings applied to every layer that is created or opened; set at startup by the ConfigService */
++    public static overrides: any = {};
++
+     // current layout selection
+     public readonly layoutOptions: string[] = ['side', 'flat', 'mini'];
+     private _layout = this.layoutOptions[0];
+@@ -87,6 +103,18 @@ export class LayoutOptions {
+         return this._expandedSubtechniques;
+     }
+ 
++    constructor() {
++        this.applyOverrides();
++    }
++
++    /**
++     * Apply the configured layout overrides (config.json "layout_override" and the URL fragment),
++     * on top of the layer's own layout settings
++     */
++    public applyOverrides(): void {
++        if (Object.keys(LayoutOptions.overrides).length) this.deserialize(LayoutOptions.overrides);
++    }
++
+     public serialize(): object {
+         return {
+             layout: this.layout,
+diff --git a/nav-app/src/app/classes/view-model.ts b/nav-app/src/app/classes/view-model.ts
+index 1a20504567b4482fade351ff1e9980a455440c51..5d2738d4a53be1f1cea7ab7633b5e177505eb193 100644
+--- a/nav-app/src/app/classes/view-model.ts
++++ b/nav-app/src/app/classes/view-model.ts
+@@ -1279,6 +1279,8 @@ export class ViewModel {
+                 }
+             } else console.error('TypeError: viewMode field is not a number');
+         }
++        // layout settings from the configuration or the URL fragment replace the layer's own
++        this.layout.applyOverrides();
+ 
+         this.updateGradient();
+     }
+diff --git a/nav-app/src/app/services/config.service.spec.ts b/nav-app/src/app/services/config.service.spec.ts
+index d7b276200be1bc51aa521c63566636dea9c3f734..a7d8d6db783f36f53d9ca2efee7dbe205d2c26e1 100644
+--- a/nav-app/src/app/services/config.service.spec.ts
++++ b/nav-app/src/app/services/config.service.spec.ts
+@@ -3,6 +3,7 @@ import { provideHttpClientTesting } from '@angular/common/http/testing';
+ import { ConfigService } from './config.service';
+ import * as MockData from '../../tests/utils/mock-data';
+ import { provideHttpClient, withInterceptorsFromDi } from '@angular/common/http';
++import { LayoutOptions } from '../classes/layout-options';
+ 
+ describe('ConfigService', () => {
+     let service: ConfigService;
+@@ -71,6 +72,22 @@ describe('ConfigService', () => {
+         expect(service.getAllFragments('https://mitre-attack.github.io/attack-navigator/#comments=false')).toEqual(fragments);
+     });
+ 
++    it('should get layout overrides from the configuration and URL fragments', () => {
++        expect(service.getLayoutOverrides(undefined, new Map())).toEqual({});
++        let configured = { layout: 'flat', showID: true, showName: false };
++        expect(service.getLayoutOverrides(configured, new Map())).toEqual(configured);
++        let fragments = service.getAllFragments('https://example.com/#layerURL=x&layout=mini&showName=true&comments=false');
++        expect(service.getLayoutOverrides(configured, fragments)).toEqual({ layout: 'mini', showID: true, showName: true });
++    });
++
++    it('should ignore invalid layout overrides', () => {
++        spyOn(console, 'warn');
++        expect(service.getLayoutOverrides({ showID: 'yes', unknown: 1 }, new Map())).toEqual({});
++        expect(console.warn).toHaveBeenCalledTimes(2);
++        let fragments = service.getAllFragments('https://example.com/#showID=1&countUnscored=false');
++        expect(service.getLayoutOverrides({}, fragments)).toEqual({ countUnscored: false });
++    });
++
+     it('should set up data in constructor', () => {
+         expect(service).toBeTruthy();
+     });
+diff --git a/nav-app/src/app/services/config.service.ts b/nav-app/src/app/services/config.service.ts
+index df00bfffe6d7cd2368e5e947199c76ea0c0e1692..0d7ddd229235ae35f05b5f5ca04a58d2d4e07c75 100644
+--- a/nav-app/src/app/services/config.service.ts
++++ b/nav-app/src/app/services/config.service.ts
+@@ -3,6 +3,7 @@ import { ContextMenuItem } from '../classes/context-menu-item';
+ import { HttpClient } from '@angular/common/http';
+ import { catchError, map, switchMap, tap } from 'rxjs/operators';
+ import { of } from 'rxjs';
++import { LayoutOptions } from '../classes/layout-options';
+ 
+ @Injectable({
+     providedIn: 'root',
+@@ -24,6 +25,9 @@ export class ConfigService {
+     public banner: string;
+     public featureList: any[] = [];
+     public customizefeatureList: any[] = [];
++    public readonly themeOptions: string[] = ['light', 'dark', 'system'];
++    public theme = 'system'; // starting theme from the configuration
++    public linkTheme: string; // theme from the URL fragment, overrides the user's saved theme
+ 
+     private features = new Map<string, boolean>();
+     private featureGroups = new Map<string, string[]>();
+@@ -179,6 +183,29 @@ export class ConfigService {
+         return fragments;
+     }
+ 
++    /**
++     * Get the layout overrides from the configuration and the URL fragment
++     * (URL fragment values take precedence)
++     * @param  configured the "layout_override" object from the configuration file
++     * @param  fragments  the URL fragments
++     * @return            layout settings to apply to every layer
++     */
++    public getLayoutOverrides(configured: any, fragments: Map<string, string>): any {
++        let overrides = {};
++        let fields = LayoutOptions.overridableFields;
++        if (configured && typeof configured == 'object') {
++            Object.keys(configured).forEach((key) => {
++                if (key in fields && typeof configured[key] === fields[key]) overrides[key] = configured[key];
++                else console.warn('ignoring invalid layout_override setting', key, configured[key]);
++            });
++        }
++        fragments.forEach((value: string, key: string) => {
++            if (fields[key] === 'string') overrides[key] = value;
++            else if (fields[key] === 'boolean' && (value == 'true' || value == 'false')) overrides[key] = value == 'true';
++        });
++        return overrides;
++    }
++
+     /**
+      * Validate that the configuration file specifies a collection index URL
+      * or a list of versions/domains
+@@ -227,12 +254,20 @@ export class ConfigService {
+                     });
+ 
+                     // override preferences with preferences from URL fragments
+-                    this.getAllFragments().forEach((value: string, key: string) => {
++                    let fragments = this.getAllFragments();
++                    fragments.forEach((value: string, key: string) => {
+                         if (this.isFeature(key) || this.isFeatureGroup(key)) {
+                             this.setFeature(key, value == 'true');
+                         }
+                     });
+ 
++                    // layout settings for every layer, from the configuration and URL fragments
++                    LayoutOptions.overrides = this.getLayoutOverrides(config['layout_override'], fragments);
++
++                    // starting theme, from the configuration and URL fragments
++                    if (this.themeOptions.includes(config['theme'])) this.theme = config['theme'];
++                    if (this.themeOptions.includes(fragments.get('theme'))) this.linkTheme = fragments.get('theme');
++
+                     // parse configured domains and versions
+                     this.versions = config['versions'];
+                     if (config['collection_index_url']) {
+diff --git a/nav-app/src/app/services/viewmodels.service.spec.ts b/nav-app/src/app/services/viewmodels.service.spec.ts
+index 71907f865846589e4193f5b3997a9404c89cc9d2..19cf72de833f85e025d072b329f72f2e8f537f9e 100755
+--- a/nav-app/src/app/services/viewmodels.service.spec.ts
++++ b/nav-app/src/app/services/viewmodels.service.spec.ts
+@@ -414,6 +414,23 @@ describe('ViewmodelsService', () => {
+         expect(options.layout).toBe('side');
+     });
+ 
++    it('should apply layout overrides to new and loaded layers', () => {
++        LayoutOptions.overrides = { layout: 'flat', showID: true };
++        try {
++            let options = new LayoutOptions();
++            expect(options.layout).toBe('flat');
++            expect(options.showID).toBe(true);
++            options.deserialize({ layout: 'side', showID: false, showName: true });
++            options.applyOverrides();
++            expect(options.layout).toBe('flat');
++            expect(options.showID).toBe(true);
++            expect(options.showName).toBe(true);
++        } finally {
++            LayoutOptions.overrides = {};
++        }
++        expect(new LayoutOptions().layout).toBe('side');
++    });
++
+     it('should restore default layout if showName is selected', () => {
+         let options = new LayoutOptions();
+         options.layout = 'mini';

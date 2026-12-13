@@ -1,0 +1,60 @@
+{
+  "apexMod": 2,
+  "minEngine": "0.1.0",
+  "madeWith": "0.3.0-rc.23",
+  "id": "start-view",
+  "title": "Open ATT&CK Navigator in the layout and theme you choose, from the link or config.json",
+  "author": "ModJolt",
+  "app": "mitre-attack/attack-navigator",
+  "upstream": "https://github.com/mitre-attack/attack-navigator.git",
+  "base": {
+    "ref": "v5.3.2",
+    "sha": "76bf61f12f68b80a1eaeb3a2f9d3a816efc22ce1"
+  },
+  "requires": [],
+  "checks": [
+    {
+      "name": "layout-and-theme",
+      "run": "node \"$MODJOLT_CHECKS/nav.mjs\" override"
+    },
+    {
+      "name": "stock-unchanged",
+      "run": "node \"$MODJOLT_CHECKS/nav.mjs\" unchanged"
+    }
+  ],
+  "files": [
+    "README.md",
+    "nav-app/src/app/app.component.ts",
+    "nav-app/src/app/classes/layout-options.ts",
+    "nav-app/src/app/classes/view-model.ts",
+    "nav-app/src/app/services/config.service.spec.ts",
+    "nav-app/src/app/services/config.service.ts",
+    "nav-app/src/app/services/viewmodels.service.spec.ts"
+  ],
+  "guards": [
+    "stock-unchanged"
+  ],
+  "evidence": {
+    "state": "verified",
+    "proven": [
+      "layout-and-theme"
+    ],
+    "guards": [
+      "stock-unchanged"
+    ],
+    "on": {
+      "version": "v5.3.2",
+      "commit": "76bf61f12f68b80a1eaeb3a2f9d3a816efc22ce1",
+      "os": "darwin-arm64",
+      "node": "22.22.1",
+      "date": "2026-12-12"
+    }
+  },
+  "setup": {
+    "install": "cd nav-app && npm ci",
+    "build": "cd nav-app && NG_CLI_ANALYTICS=false node_modules/.bin/ng build --configuration production --output-path \"$MODJOLT_BUILD/app\"",
+    "test": "W=\"${TMPDIR:-/tmp}/karma-chrome.sh\"; printf \"%s\\n\" \"#!/bin/bash\" \"args=()\" \"for a in \\\"\\$@\\\"; do case \\\"\\$a\\\" in --headless*|--no-sandbox|--disable-gpu|--disable-dev-shm-usage|--disable-default-apps|--disable-translate|--no-first-run|--no-default-browser-check|--remote-debugging-port=*|--user-data-dir=*|[!-]*) args+=(\\\"\\$a\\\");; esac; done\" \"exec \\\"\\$CHROME\\\" \\\"\\${args[@]}\\\"\" > \"$W\" && chmod +x \"$W\" && cd nav-app && CHROME_BIN=\"$W\" NG_CLI_ANALYTICS=false node_modules/.bin/ng test --watch=false --browsers=ChromeHeadlessCI --code-coverage=false --progress=false",
+    "run": "cd {copy}/nav-app && NG_CLI_ANALYTICS=false node_modules/.bin/ng serve --host 127.0.0.1 --port 47346"
+  },
+  "hash": "0f97693a5debc7da741663924d2fc90d5cb39c5830f8500427d0c79878ce9ed4"
+}
