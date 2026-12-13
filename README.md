@@ -13,7 +13,7 @@ In [ATT&CK Navigator](https://github.com/mitre-attack/attack-navigator) **v5.3.2
 | System | This mod | How we know |
 |---|---|---|
 | macOS (Apple silicon) | Not supported in 0.4.0-rc.2 | Its checks drive a browser, and on macOS ModJolt starts no browser for someone else's code. After your approval the import stops with the reason; `modjolt abort` leaves the mod out. |
-| Linux | Not yet verified | This mod's checks have not been run on Linux yet. |
+| Linux | Not yet verified | Tried by the maintainers, not verified yet: 0.4.0-rc.2's isolated install refuses its recorded install command (cd nav-app && npm ci), so the Debian 13 VM run stopped before its checks. |
 
 Build notes: Node.js 22. Builds the app before its checks.
 
